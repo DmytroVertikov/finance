@@ -33,7 +33,7 @@ td.x{width:36px;text-align:center}td.mut{color:var(--muted)}
 tr.k-in td.kind select{color:var(--gain)}tr.k-out td.kind select{color:#b3412f}
 @media (prefers-color-scheme:dark){tr.k-out td.kind select{color:#f0907f}}
 tfoot tr.neg td{color:#b3412f}
-tr.auto td{color:var(--muted)}td.nm,th.nm{text-align:left}#fmonth{width:190px}td.nm input{width:100%;min-width:160px}td.nm select{width:100%;min-width:160px}
+tr.auto td{color:var(--muted)}td.nm,th.nm{text-align:left}td.kind,th.kind{text-align:center}#fmonth{width:190px}td.nm input{width:100%;min-width:160px}td.nm select{width:100%;min-width:160px}
 tr.c-USD td{background:var(--usd)}tr.c-EUR td{background:var(--eur)}
 .chip{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin:0 4px 0 10px}
 tfoot td{font-weight:600;background:var(--head)}
@@ -202,7 +202,7 @@ function render() {
      <tr class="gain"><td>Прирост, ₴</td><td></td><td></td><td></td><td></td><td></td><td></td>${cells("bg", n)}<td></td></tr>`;
 
   document.getElementById("fmonth").value = FM;
-  document.getElementById("fh").innerHTML = `<th>Дата</th><th>Тип</th><th class="nm">Статья</th><th class="nm">Источник</th><th>Сумма</th><th>Валюта</th><th>Сумма, ₴</th><th></th>`;
+  document.getElementById("fh").innerHTML = `<th>Дата</th><th class="kind">Тип</th><th class="nm">Статья</th><th class="nm">Источник</th><th>Сумма</th><th>Валюта</th><th>Сумма, ₴</th><th></th>`;
   const vis = S.flows.map((f, i) => ({ f, i })).filter(x => ym(x.f.date) === FM).sort((a, b) => a.f.date.localeCompare(b.f.date));
   document.getElementById("fb").innerHTML = vis.map(({ f, i }) => `<tr class="k-${f.kind}">
     <td class="dt">${inp("f", i, "date", f.date, "text", "date")}</td>
