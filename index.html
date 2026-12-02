@@ -33,6 +33,7 @@ td.x{width:36px;text-align:center}td.mut{color:var(--muted)}
 tr.k-in td.kind select{color:var(--gain)}tr.k-out td.kind select{color:#b3412f}
 @media (prefers-color-scheme:dark){tr.k-out td.kind select{color:#f0907f}}
 tfoot tr.neg td{color:#b3412f}
+tr.auto td{color:var(--muted)}td.nm,th.nm{text-align:left}#fmonth{width:190px}td.nm input{width:100%;min-width:160px}
 tr.c-USD td{background:var(--usd)}tr.c-EUR td{background:var(--eur)}
 .chip{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin:0 4px 0 10px}
 tfoot td{font-weight:600;background:var(--head)}
@@ -79,9 +80,11 @@ textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monos
 <div class="wrap"><table><thead><tr id="ah"></tr></thead><tbody id="ab"></tbody></table></div>
 
 <h2>Доходы и расходы</h2>
-<div class="wrap"><table><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody><tfoot id="ff"></tfoot></table></div>
-<div class="actions"><button class="primary" id="addf">Добавить строку</button></div>
-<p class="note">Укажите, это доход или расход, сумму, валюту и как часто она повторяется: «в месяц» или «в год». Суммы в $ и € переводятся в гривны по курсам сверху. Налоги и разовые платежи не учитываются.</p>
+<div class="rates"><label>Месяц <input class="dt" id="fmonth" type="month"></label></div>
+<div class="wrap" style="margin-top:8px"><table><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody><tfoot id="ff"></tfoot></table></div>
+<datalist id="cats"><option value="Зарплата"><option value="Опционы"><option value="Дивиденды"><option value="Продукты"><option value="Транспорт"><option value="Жильё"><option value="Связь"><option value="Здоровье"><option value="Развлечения"><option value="Прочее"></datalist>
+<div class="actions"><button class="primary" id="addf">Добавить операцию</button></div>
+<p class="note">Вносите каждую операцию с датой: доход или расход, статья (можно писать любую, например «Опционы»), сумма и валюта. Показываются операции выбранного месяца. Серые строки «авто» подтягиваются сами: проценты по вкладам (для гривны — после налога) и купоны по облигациям за месяц. Для текущего и будущих месяцев они считаются по сегодняшним остаткам и курсам; для прошлых месяцев показывается та же оценка, а не фактические выплаты.</p>
 
 <div class="actions">
   <button id="exp">Скачать данные</button><button id="imp">Загрузить данные</button><button id="reset">Сбросить</button>
@@ -105,6 +108,10 @@ textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monos
 <script>
 const KEY = "finance-tracker-v2";
 const SYM = { USD: "$", EUR: "€", UAH: "₴" };
+const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const ym = d => (d || "").slice(0, 7);
+let FM = todayISO().slice(0, 7);
+const normFlows = a => (Array.isArray(a) ? a : []).map(f => ({ date: f.date || todayISO(), kind: f.kind === "out" ? "out" : "in", name: f.name || "", amount: +f.amount || 0, cur: SYM[f.cur] ? f.cur : "UAH" }));
 const EXAMPLE = {
   comp: 12, nominal: 1000, tax: 23, periods: [1, 3, 6, 12, 24, 36],
   rates: { USD: 45.2021, EUR: 50.5766 }, rdate: "",
@@ -113,9 +120,8 @@ const EXAMPLE = {
     { name: "Пример: гривна", amount: 20000, cur: "UAH", pct: 8 }
   ],
   flows: [
-    { name: "Пример: зарплата", kind: "in", amount: 1000, cur: "USD", freq: 1 },
-    { name: "Пример: аренда", kind: "out", amount: 300, cur: "USD", freq: 1 },
-    { name: "Пример: страховка", kind: "out", amount: 6000, cur: "UAH", freq: 12 }
+    { date: todayISO(), kind: "in", name: "Пример: зарплата", amount: 1000, cur: "USD" },
+    { date: todayISO(), kind: "out", name: "Пример: продукты", amount: 1500, cur: "UAH" }
   ],
   bonds: [{ name: "Пример: ОВДП", amount: 10150, qty: 10, pct: 16, date: "2027-06-14" }]
 };
@@ -123,7 +129,7 @@ let S = load();
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = s.flows || []; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
+    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
   } catch (e) {}
   return JSON.parse(JSON.stringify(EXAMPLE));
 }
@@ -142,6 +148,18 @@ const perHead = edit => S.periods.map((p, i) => edit
   : `<th>через ${p} мес.</th>`).join("");
 const cells = (pre, n) => Array.from({ length: n }, (_, j) => `<td data-c="${pre}${j}"></td>`).join("");
 const inp = (t, i, f, v, mode = "decimal", type = "text") => `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${esc(v)}" inputmode="${mode}" type="${type}">`;
+
+function autoIncome() {
+  const [y, m] = FM.split("-").map(Number), now = new Date();
+  const k = Math.max(0, (y - now.getFullYear()) * 12 + (m - 1 - now.getMonth()));
+  const out = [];
+  S.rows.forEach(r => {
+    const base = r.amount * rateOf(r.cur), p = r.cur === "UAH" ? r.pct * (1 - S.tax / 100) : r.pct;
+    out.push({ name: "Проценты: " + r.name, uah: growDep(base, p, k + 1, r.date) - growDep(base, p, k, r.date) });
+  });
+  S.bonds.forEach(b => out.push({ name: "Купон: " + b.name, uah: bondVal(b, k + 1) - bondVal(b, k) }));
+  return out;
+}
 
 function render() {
   const n = S.periods.length;
@@ -177,19 +195,22 @@ function render() {
     `<tr><td>Итого, ₴</td><td data-c="bti"></td><td data-c="btq"></td><td data-c="btn"></td><td data-c="bto"></td><td></td><td></td>${cells("bt", n)}<td></td></tr>
      <tr class="gain"><td>Прирост, ₴</td><td></td><td></td><td></td><td></td><td></td><td></td>${cells("bg", n)}<td></td></tr>`;
 
-  document.getElementById("fh").innerHTML = `<th>Статья</th><th>Тип</th><th>Сумма</th><th>Валюта</th><th>Периодичность</th><th>В месяц, ₴</th><th>В год, ₴</th><th></th>`;
-  document.getElementById("fb").innerHTML = S.flows.map((f, i) => `<tr class="k-${f.kind}">
-    <td class="name">${inp("f", i, "name", f.name, "text")}</td>
+  document.getElementById("fmonth").value = FM;
+  document.getElementById("fh").innerHTML = `<th>Дата</th><th>Тип</th><th class="nm">Статья</th><th>Сумма</th><th>Валюта</th><th>Сумма, ₴</th><th></th>`;
+  const vis = S.flows.map((f, i) => ({ f, i })).filter(x => ym(x.f.date) === FM).sort((a, b) => a.f.date.localeCompare(b.f.date));
+  document.getElementById("fb").innerHTML = vis.map(({ f, i }) => `<tr class="k-${f.kind}">
+    <td class="dt">${inp("f", i, "date", f.date, "text", "date")}</td>
     <td class="kind"><select data-t="f" data-i="${i}" data-f="kind" aria-label="Тип"><option value="in"${f.kind === "in" ? " selected" : ""}>Доход</option><option value="out"${f.kind === "out" ? " selected" : ""}>Расход</option></select></td>
-    <td class="fl">${inp("f", i, "amount", f.amount)}</td>
+    <td class="name nm"><input data-t="f" data-i="${i}" data-f="name" list="cats" value="${esc(f.name)}" aria-label="Статья"></td>
+    <td class="in">${inp("f", i, "amount", f.amount)}</td>
     <td class="cc"><select data-t="f" data-i="${i}" data-f="cur" aria-label="Валюта">${Object.keys(SYM).map(k => `<option value="${k}"${f.cur === k ? " selected" : ""}>${SYM[k]} ${k}</option>`).join("")}</select></td>
-    <td class="cc"><select data-t="f" data-i="${i}" data-f="freq" aria-label="Периодичность"><option value="1"${+f.freq === 1 ? " selected" : ""}>в месяц</option><option value="12"${+f.freq === 12 ? " selected" : ""}>в год</option></select></td>
-    <td data-c="fm${i}"></td><td data-c="fy${i}"></td>
-    <td class="x"><button class="del" data-del="f${i}" aria-label="Удалить" title="Удалить">×</button></td></tr>`).join("");
+    <td data-c="fm${i}"></td>
+    <td class="x"><button class="del" data-del="f${i}" aria-label="Удалить" title="Удалить">×</button></td></tr>`).join("") +
+    autoIncome().map((a, j) => `<tr class="auto"><td>авто</td><td>Доход</td><td class="nm" data-c="fan${j}"></td><td></td><td></td><td data-c="fa${j}"></td><td></td></tr>`).join("");
   document.getElementById("ff").innerHTML =
-    `<tr><td>Доходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fim"></td><td data-c="fiy"></td><td></td></tr>
-     <tr><td>Расходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fom"></td><td data-c="foy"></td><td></td></tr>
-     <tr class="gain" id="fbal"><td>Баланс, ₴</td><td></td><td></td><td></td><td></td><td data-c="fbm"></td><td data-c="fby"></td><td></td></tr>`;
+    `<tr><td>Доходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fim"></td><td></td></tr>
+     <tr><td>Расходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fom"></td><td></td></tr>
+     <tr class="gain" id="fbal"><td>Баланс, ₴</td><td></td><td></td><td></td><td></td><td data-c="fbm"></td><td></td></tr>`;
 
   document.getElementById("ah").innerHTML = `<th></th><th>Сейчас</th>${perHead(false)}`;
   document.getElementById("ab").innerHTML =
@@ -218,12 +239,14 @@ function calc() {
   set("bti", bInv); set("btq", bQty, int); set("btn", bNom); set("bto", bInv - bNom);
   let fi = 0, fo = 0;
   S.flows.forEach((f, i) => {
-    const m = f.amount * rateOf(f.cur) / (+f.freq || 1);
-    set("fm" + i, m); set("fy" + i, m * 12);
-    if (f.kind === "in") fi += m; else fo += m;
+    const v = f.amount * rateOf(f.cur); set("fm" + i, v);
+    if (ym(f.date) === FM) { if (f.kind === "in") fi += v; else fo += v; }
   });
-  set("fim", fi); set("fiy", fi * 12); set("fom", fo); set("foy", fo * 12);
-  set("fbm", fi - fo); set("fby", (fi - fo) * 12);
+  autoIncome().forEach((a, j) => {
+    set("fa" + j, a.uah); fi += a.uah;
+    const el = document.querySelector(`[data-c="fan${j}"]`); if (el) el.textContent = a.name;
+  });
+  set("fim", fi); set("fom", fo); set("fbm", fi - fo);
   const bal = document.getElementById("fbal"); if (bal) bal.className = fi - fo < 0 ? "neg" : "gain";
   const all0 = dBase + bInv; set("anow", all0);
   P.forEach((_, j) => {
@@ -244,10 +267,16 @@ document.addEventListener("input", e => {
   else if (d.t) {
     const row = (d.t === "d" ? S.rows : d.t === "f" ? S.flows : S.bonds)[d.i];
     row[d.f] = ["name", "cur", "date", "kind"].includes(d.f) ? t.value : num(t.value);
+    if (d.t === "f" && d.f === "date" && !t.value) return;
     if (d.t === "f" && d.f === "kind") t.closest("tr").className = "k-" + t.value;
     if (d.t === "d" && d.f === "cur") t.closest("tr").className = "c-" + t.value;
   } else return;
   calc(); save();
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "fmonth") { if (t.value) { FM = t.value; render(); } }
+  else if (t.dataset.t === "f" && t.dataset.f === "date" && t.value) render();
 });
 document.getElementById("comp").onchange = e => { S.comp = +e.target.value; save(); calc(); };
 document.addEventListener("click", e => {
@@ -255,7 +284,7 @@ document.addEventListener("click", e => {
   (d[0] === "d" ? S.rows : d[0] === "f" ? S.flows : S.bonds).splice(+d.slice(1), 1); save(); render();
 });
 document.getElementById("addd").onclick = () => { S.rows.push({ name: "Новая строка", amount: 0, cur: "UAH", pct: 0 }); save(); render(); };
-document.getElementById("addf").onclick = () => { S.flows.push({ name: "Новая статья", kind: "out", amount: 0, cur: "UAH", freq: 1 }); save(); render(); };
+document.getElementById("addf").onclick = () => { FM = todayISO().slice(0, 7); S.flows.push({ date: todayISO(), kind: "out", name: "", amount: 0, cur: "UAH" }); save(); render(); };
 document.getElementById("addb").onclick = () => { S.bonds.push({ name: "Облигации", amount: 0, qty: 0, pct: 0, date: "" }); save(); render(); };
 document.getElementById("reset").onclick = () => { if (confirm("Сбросить все данные до примера?")) { S = JSON.parse(JSON.stringify(EXAMPLE)); save(); render(); } };
 
@@ -326,7 +355,7 @@ document.getElementById("file").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(t => {
     const s = JSON.parse(t);
-    if (s && s.rows && s.periods && s.rates) { s.bonds = s.bonds || []; s.flows = s.flows || []; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
+    if (s && s.rows && s.periods && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
     else alert("Файл не похож на данные из этой страницы.");
   }).catch(() => alert("Не удалось прочитать файл."));
   e.target.value = "";
