@@ -28,8 +28,11 @@ td input,td select{width:100%;font:inherit;color:var(--ink);background:transpare
 td select{background:var(--surface);border-color:var(--line);width:auto}
 td input:hover{border-color:var(--line)}
 td input:focus,.per:focus,.rates input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
-td.in input{width:110px}td.name input{min-width:120px}td.rate input,td.qty input{width:76px}td.dt input{width:140px;text-align:left}
+td.in input{width:110px}td.name input{min-width:120px}td.rate input,td.qty input{width:76px}td.dt input{width:140px;text-align:left}td.fl input{width:110px}
 td.x{width:36px;text-align:center}td.mut{color:var(--muted)}
+tr.k-in td.kind select{color:var(--gain)}tr.k-out td.kind select{color:#b3412f}
+@media (prefers-color-scheme:dark){tr.k-out td.kind select{color:#f0907f}}
+tfoot tr.neg td{color:#b3412f}
 tr.c-USD td{background:var(--usd)}tr.c-EUR td{background:var(--eur)}
 .chip{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin:0 4px 0 10px}
 tfoot td{font-weight:600;background:var(--head)}
@@ -75,6 +78,11 @@ textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monos
 <h2>Всего</h2>
 <div class="wrap"><table><thead><tr id="ah"></tr></thead><tbody id="ab"></tbody></table></div>
 
+<h2>Доходы и расходы</h2>
+<div class="wrap"><table><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody><tfoot id="ff"></tfoot></table></div>
+<div class="actions"><button class="primary" id="addf">Добавить строку</button></div>
+<p class="note">Укажите, это доход или расход, сумму, валюту и как часто она повторяется: «в месяц» или «в год». Суммы в $ и € переводятся в гривны по курсам сверху. Налоги и разовые платежи не учитываются.</p>
+
 <div class="actions">
   <button id="exp">Скачать данные</button><button id="imp">Загрузить данные</button><button id="reset">Сбросить</button>
   <input type="file" id="file" accept="application/json" hidden>
@@ -104,13 +112,18 @@ const EXAMPLE = {
     { name: "Пример: вклад", amount: 1000, cur: "USD", pct: 4 },
     { name: "Пример: гривна", amount: 20000, cur: "UAH", pct: 8 }
   ],
+  flows: [
+    { name: "Пример: зарплата", kind: "in", amount: 1000, cur: "USD", freq: 1 },
+    { name: "Пример: аренда", kind: "out", amount: 300, cur: "USD", freq: 1 },
+    { name: "Пример: страховка", kind: "out", amount: 6000, cur: "UAH", freq: 12 }
+  ],
   bonds: [{ name: "Пример: ОВДП", amount: 10150, qty: 10, pct: 16, date: "2027-06-14" }]
 };
 let S = load();
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
+    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = s.flows || []; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
   } catch (e) {}
   return JSON.parse(JSON.stringify(EXAMPLE));
 }
@@ -164,6 +177,20 @@ function render() {
     `<tr><td>Итого, ₴</td><td data-c="bti"></td><td data-c="btq"></td><td data-c="btn"></td><td data-c="bto"></td><td></td><td></td>${cells("bt", n)}<td></td></tr>
      <tr class="gain"><td>Прирост, ₴</td><td></td><td></td><td></td><td></td><td></td><td></td>${cells("bg", n)}<td></td></tr>`;
 
+  document.getElementById("fh").innerHTML = `<th>Статья</th><th>Тип</th><th>Сумма</th><th>Валюта</th><th>Периодичность</th><th>В месяц, ₴</th><th>В год, ₴</th><th></th>`;
+  document.getElementById("fb").innerHTML = S.flows.map((f, i) => `<tr class="k-${f.kind}">
+    <td class="name">${inp("f", i, "name", f.name, "text")}</td>
+    <td class="kind"><select data-t="f" data-i="${i}" data-f="kind" aria-label="Тип"><option value="in"${f.kind === "in" ? " selected" : ""}>Доход</option><option value="out"${f.kind === "out" ? " selected" : ""}>Расход</option></select></td>
+    <td class="fl">${inp("f", i, "amount", f.amount)}</td>
+    <td class="cc"><select data-t="f" data-i="${i}" data-f="cur" aria-label="Валюта">${Object.keys(SYM).map(k => `<option value="${k}"${f.cur === k ? " selected" : ""}>${SYM[k]} ${k}</option>`).join("")}</select></td>
+    <td class="cc"><select data-t="f" data-i="${i}" data-f="freq" aria-label="Периодичность"><option value="1"${+f.freq === 1 ? " selected" : ""}>в месяц</option><option value="12"${+f.freq === 12 ? " selected" : ""}>в год</option></select></td>
+    <td data-c="fm${i}"></td><td data-c="fy${i}"></td>
+    <td class="x"><button class="del" data-del="f${i}" aria-label="Удалить" title="Удалить">×</button></td></tr>`).join("");
+  document.getElementById("ff").innerHTML =
+    `<tr><td>Доходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fim"></td><td data-c="fiy"></td><td></td></tr>
+     <tr><td>Расходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fom"></td><td data-c="foy"></td><td></td></tr>
+     <tr class="gain" id="fbal"><td>Баланс, ₴</td><td></td><td></td><td></td><td></td><td data-c="fbm"></td><td data-c="fby"></td><td></td></tr>`;
+
   document.getElementById("ah").innerHTML = `<th></th><th>Сейчас</th>${perHead(false)}`;
   document.getElementById("ab").innerHTML =
     `<tr><td><b>Все вложения, ₴</b></td><td data-c="anow"></td>${cells("a", n)}</tr>
@@ -189,6 +216,15 @@ function calc() {
     P.forEach((p, j) => { const v = bondVal(b, p); bT[j] += v; set(`bv${i}_${j}`, v); });
   });
   set("bti", bInv); set("btq", bQty, int); set("btn", bNom); set("bto", bInv - bNom);
+  let fi = 0, fo = 0;
+  S.flows.forEach((f, i) => {
+    const m = f.amount * rateOf(f.cur) / (+f.freq || 1);
+    set("fm" + i, m); set("fy" + i, m * 12);
+    if (f.kind === "in") fi += m; else fo += m;
+  });
+  set("fim", fi); set("fiy", fi * 12); set("fom", fo); set("foy", fo * 12);
+  set("fbm", fi - fo); set("fby", (fi - fo) * 12);
+  const bal = document.getElementById("fbal"); if (bal) bal.className = fi - fo < 0 ? "neg" : "gain";
   const all0 = dBase + bInv; set("anow", all0);
   P.forEach((_, j) => {
     set("dt" + j, dT[j]); set("dg" + j, dT[j] - dBase);
@@ -206,8 +242,9 @@ document.addEventListener("input", e => {
   else if (t.id === "tax") S.tax = Math.min(100, Math.max(0, num(t.value)));
   else if (d.p !== undefined) S.periods[d.p] = Math.max(0, num(t.value));
   else if (d.t) {
-    const row = (d.t === "d" ? S.rows : S.bonds)[d.i];
-    row[d.f] = ["name", "cur", "date"].includes(d.f) ? t.value : num(t.value);
+    const row = (d.t === "d" ? S.rows : d.t === "f" ? S.flows : S.bonds)[d.i];
+    row[d.f] = ["name", "cur", "date", "kind"].includes(d.f) ? t.value : num(t.value);
+    if (d.t === "f" && d.f === "kind") t.closest("tr").className = "k-" + t.value;
     if (d.t === "d" && d.f === "cur") t.closest("tr").className = "c-" + t.value;
   } else return;
   calc(); save();
@@ -215,9 +252,10 @@ document.addEventListener("input", e => {
 document.getElementById("comp").onchange = e => { S.comp = +e.target.value; save(); calc(); };
 document.addEventListener("click", e => {
   const d = e.target.dataset.del; if (!d) return;
-  (d[0] === "d" ? S.rows : S.bonds).splice(+d.slice(1), 1); save(); render();
+  (d[0] === "d" ? S.rows : d[0] === "f" ? S.flows : S.bonds).splice(+d.slice(1), 1); save(); render();
 });
 document.getElementById("addd").onclick = () => { S.rows.push({ name: "Новая строка", amount: 0, cur: "UAH", pct: 0 }); save(); render(); };
+document.getElementById("addf").onclick = () => { S.flows.push({ name: "Новая статья", kind: "out", amount: 0, cur: "UAH", freq: 1 }); save(); render(); };
 document.getElementById("addb").onclick = () => { S.bonds.push({ name: "Облигации", amount: 0, qty: 0, pct: 0, date: "" }); save(); render(); };
 document.getElementById("reset").onclick = () => { if (confirm("Сбросить все данные до примера?")) { S = JSON.parse(JSON.stringify(EXAMPLE)); save(); render(); } };
 
@@ -288,7 +326,7 @@ document.getElementById("file").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(t => {
     const s = JSON.parse(t);
-    if (s && s.rows && s.periods && s.rates) { s.bonds = s.bonds || []; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
+    if (s && s.rows && s.periods && s.rates) { s.bonds = s.bonds || []; s.flows = s.flows || []; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
     else alert("Файл не похож на данные из этой страницы.");
   }).catch(() => alert("Не удалось прочитать файл."));
   e.target.value = "";
