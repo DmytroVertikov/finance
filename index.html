@@ -49,6 +49,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px}
 .note{color:var(--muted);font-size:13px;max-width:90ch;margin:8px 0}
 tr.avg td{color:var(--muted);font-size:13px}
+td.sv input{width:100%;min-width:90px;text-align:right}
 </style>
 </head>
 <body>
@@ -79,6 +80,11 @@ tr.avg td{color:var(--muted);font-size:13px}
 
 <h2>Всего</h2>
 <div class="wrap"><table><thead><tr id="ah"></tr></thead><tbody id="ab"></tbody></table></div>
+
+<h2>История прогнозов</h2>
+<div class="wrap"><table><thead><tr id="sh"></tr></thead><tbody id="sb"></tbody></table></div>
+<div class="actions"><button class="primary" id="adds">Сохранить текущий прогноз</button></div>
+<p class="note">Сохраняйте прогноз 1-го и 15-го числа каждого месяца: кнопка записывает текущую строку «Все вложения» на сегодняшнюю дату. Значения и даты можно поправить вручную. В блоке «Всего» показано изменение текущего прогноза относительно последнего сохранённого, а здесь под каждым прогнозом — изменение к предыдущему.</p>
 
 <h2>Доходы и расходы</h2>
 <div class="rates"><label>Месяц <select id="fmon"></select> <input id="fyear" inputmode="numeric" maxlength="4" aria-label="Год" style="width:72px;text-align:left"></label></div>
@@ -129,10 +135,18 @@ const normCats = (a, v) => {
   return a;
 };
 const normPd = a => Array.isArray(a) && a.length && a.every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) ? a : DEF_PDATES.slice();
+const normSnaps = a => (Array.isArray(a) ? a : []).map(x => {
+  const dates = Array.isArray(x.dates) ? x.dates.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+  const vals = dates.map((_, k) => (x.vals && x.vals[k] !== null && x.vals[k] !== "" && isFinite(+x.vals[k])) ? +x.vals[k] : null);
+  return { date: /^\d{4}-\d{2}-\d{2}$/.test(x.date || "") ? x.date : todayISO(), dates, vals };
+});
+const snapVal = (sn, d) => { const k = sn.dates.indexOf(d); return k < 0 ? null : sn.vals[k]; };
+const snapOrder = () => S.snaps.map((_, i) => i).sort((a, b) => S.snaps[a].date.localeCompare(S.snaps[b].date));
+let CUR = [];
 const normFlows = a => (Array.isArray(a) ? a : []).map(f => ({ date: f.date || todayISO(), kind: f.kind === "out" ? "out" : "in", name: f.name || "", src: f.src || "", amount: +f.amount || 0, cur: SYM[f.cur] ? f.cur : "UAH" }));
 const EXAMPLE = {
   cats: DEF_CATS.slice(), catsV: 2,
-  comp: 12, nominal: 1000, tax: 23, pdates: DEF_PDATES.slice(),
+  comp: 12, nominal: 1000, tax: 23, pdates: DEF_PDATES.slice(), snaps: [],
   rates: { USD: 45.2021, EUR: 50.5766 }, rdate: "",
   rows: [
     { name: "Пример: вклад", amount: 1000, cur: "USD", pct: 4 },
@@ -148,7 +162,7 @@ let S = load();
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.pdates = normPd(s.pdates); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
+    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.pdates = normPd(s.pdates); s.snaps = normSnaps(s.snaps); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
   } catch (e) {}
   return JSON.parse(JSON.stringify(EXAMPLE));
 }
@@ -241,7 +255,18 @@ function render() {
      <tr class="gain"><td>Прирост, $</td><td></td>${cells("agu", n)}</tr>
      <tr class="gain avg"><td>в среднем за месяц, $</td><td></td>${cells("amu", n)}</tr>
      <tr class="gain"><td>Прирост, €</td><td></td>${cells("age", n)}</tr>
-     <tr class="gain avg"><td>в среднем за месяц, €</td><td></td>${cells("ame", n)}</tr>`;
+     <tr class="gain avg"><td>в среднем за месяц, €</td><td></td>${cells("ame", n)}</tr>
+     <tr class="gain"><td data-c="chl0"></td><td></td>${cells("ch", n)}</tr>
+     <tr class="gain"><td data-c="chl1"></td><td></td>${cells("chu", n)}</tr>
+     <tr class="gain"><td data-c="chl2"></td><td></td>${cells("che", n)}</tr>`;
+  document.getElementById("sh").innerHTML = `<th>Дата прогноза</th>${perHead(false)}<th></th>`;
+  document.getElementById("sb").innerHTML = snapOrder().map((i, k) => {
+    const sn = S.snaps[i];
+    return `<tr><td class="dt">${inp("s", i, "date", sn.date, "text", "date")}</td>` +
+      S.pdates.map((d, j) => { const v = snapVal(sn, d); return `<td class="in sv"><input data-t="s" data-i="${i}" data-j="${j}" value="${v == null ? "" : fmt.format(v)}" inputmode="decimal" aria-label="Прогноз"></td>`; }).join("") +
+      `<td class="x"><button class="del" data-del="s${i}" aria-label="Удалить" title="Удалить">×</button></td></tr>` +
+      (k > 0 ? `<tr class="avg gain"><td>изменение к предыдущему</td>${cells(`sd${i}_`, n)}<td></td></tr>` : "");
+  }).join("");
   calc();
 }
 
@@ -277,6 +302,21 @@ function calc() {
     const mo = P[j] > 0 ? P[j] : 0;
     set("am" + j, mo ? g / mo : 0); set("amu" + j, mo && S.rates.USD ? g / S.rates.USD / mo : 0); set("ame" + j, mo && S.rates.EUR ? g / S.rates.EUR / mo : 0);
   });
+  CUR = P.map((_, j) => dT[j] + bT[j]);
+  const setC = (k, v) => { const el = document.querySelector(`[data-c="${k}"]`); if (el) { el.textContent = v == null ? "" : fmt.format(v); el.style.color = v < 0 ? "#d0604d" : ""; } };
+  const setT = (k, t) => { const el = document.querySelector(`[data-c="${k}"]`); if (el) el.textContent = t; };
+  const ord = snapOrder(), ls = ord.length ? S.snaps[ord[ord.length - 1]] : null;
+  P.forEach((_, j) => {
+    const pv = ls ? snapVal(ls, S.pdates[j]) : null, ch = pv == null ? null : CUR[j] - pv;
+    setC("ch" + j, ch); setC("chu" + j, ch == null || !S.rates.USD ? null : ch / S.rates.USD); setC("che" + j, ch == null || !S.rates.EUR ? null : ch / S.rates.EUR);
+  });
+  const lab = ls ? "Изменение с прогнозом от " + fmtD(ls.date) : "Изменение с прошлым прогнозом";
+  setT("chl0", lab + ", ₴"); setT("chl1", lab + ", $"); setT("chl2", lab + ", €");
+  ord.forEach((i, k) => {
+    if (!k) return;
+    const a = S.snaps[i], b = S.snaps[ord[k - 1]];
+    S.pdates.forEach((d, j) => { const x = snapVal(a, d), y = snapVal(b, d); setC(`sd${i}_${j}`, x == null || y == null ? null : x - y); });
+  });
 }
 
 document.addEventListener("input", e => {
@@ -286,6 +326,15 @@ document.addEventListener("input", e => {
   else if (t.id === "nom") S.nominal = num(t.value);
   else if (t.id === "tax") S.tax = Math.min(100, Math.max(0, num(t.value)));
   else if (d.p !== undefined) { const iso = parseD(t.value); if (!iso) return; S.pdates[d.p] = iso; }
+  else if (d.t === "s") {
+    const sn = S.snaps[+d.i];
+    if (d.f === "date") { const iso = parseD(t.value); if (!iso) return; sn.date = iso; }
+    else {
+      const dt = S.pdates[+d.j]; let k = sn.dates.indexOf(dt);
+      if (k < 0) { sn.dates.push(dt); sn.vals.push(null); k = sn.dates.length - 1; }
+      sn.vals[k] = t.value.trim() === "" ? null : num(t.value);
+    }
+  }
   else if (d.t) {
     if (d.f === "name" && t.value === "__new") return;
     const row = (d.t === "d" ? S.rows : d.t === "f" ? S.flows : S.bonds)[d.i];
@@ -312,16 +361,17 @@ document.addEventListener("change", e => {
   else if (t.dataset.p !== undefined) render();
   else if (t.id === "rdate") t.value = fmtD(S.rdate);
   else if (t.dataset.f === "date" && t.dataset.t) {
-    if (t.dataset.t === "f") render(); else t.value = fmtD((t.dataset.t === "d" ? S.rows : S.bonds)[+t.dataset.i].date);
+    if (t.dataset.t === "f" || t.dataset.t === "s") render(); else t.value = fmtD((t.dataset.t === "d" ? S.rows : S.bonds)[+t.dataset.i].date);
   }
 });
 document.getElementById("comp").onchange = e => { S.comp = +e.target.value; save(); calc(); };
 document.addEventListener("click", e => {
   const d = e.target.dataset.del; if (!d) return;
-  (d[0] === "d" ? S.rows : d[0] === "f" ? S.flows : S.bonds).splice(+d.slice(1), 1); save(); render();
+  ({ d: S.rows, f: S.flows, s: S.snaps, b: S.bonds })[d[0]].splice(+d.slice(1), 1); save(); render();
 });
 document.getElementById("addd").onclick = () => { S.rows.push({ name: "Новая строка", amount: 0, cur: "UAH", pct: 0 }); save(); render(); };
 document.getElementById("addf").onclick = () => { FM = todayISO().slice(0, 7); S.flows.push({ date: todayISO(), kind: "out", name: "", amount: 0, cur: "UAH" }); save(); render(); };
+document.getElementById("adds").onclick = () => { S.snaps.push({ date: todayISO(), dates: S.pdates.slice(), vals: CUR.map(v => Math.round(v * 100) / 100) }); save(); render(); };
 document.getElementById("addb").onclick = () => { S.bonds.push({ name: "Облигации", amount: 0, qty: 0, pct: 0, date: "" }); save(); render(); };
 document.getElementById("reset").onclick = () => { if (confirm("Сбросить все данные до примера?")) { S = JSON.parse(JSON.stringify(EXAMPLE)); save(); render(); } };
 
@@ -392,7 +442,7 @@ document.getElementById("file").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(t => {
     const s = JSON.parse(t);
-    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.pdates = normPd(s.pdates); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
+    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.pdates = normPd(s.pdates); s.snaps = normSnaps(s.snaps); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
     else alert("Файл не похож на данные из этой страницы.");
   }).catch(() => alert("Не удалось прочитать файл."));
   e.target.value = "";
