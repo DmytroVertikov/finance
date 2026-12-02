@@ -28,7 +28,7 @@ td input,td select{width:100%;font:inherit;color:var(--ink);background:transpare
 td select{background:var(--surface);border-color:var(--line);width:auto}
 td input:hover{border-color:var(--line)}
 td input:focus,.per:focus,.rates input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
-td.in input{width:110px}td.name input{min-width:120px}td.rate input,td.qty input{width:76px}td.dt input{width:140px;text-align:left}td.fl input{width:110px}
+td.in input{width:110px}td.name input{min-width:120px}td.rate input,td.qty input{width:76px}td.dt input{width:140px;text-align:left}td.mat input{width:106px;padding:4px 2px;font-weight:700}td.fl input{width:110px}
 td.x{width:36px;text-align:center}td.mut{color:var(--muted)}
 tr.k-in td.kind select{color:var(--gain)}tr.k-out td.kind select{color:#b3412f}
 @media (prefers-color-scheme:dark){tr.k-out td.kind select{color:#f0907f}}
@@ -206,7 +206,7 @@ function render() {
     <td class="qty">${inp("b", i, "qty", b.qty, "numeric")}</td>
     <td data-c="bn${i}"></td><td class="mut" data-c="bo${i}"></td>
     <td class="rate">${inp("b", i, "pct", b.pct)}</td>
-    <td class="dt">${inp("b", i, "date", b.date || "", "text", "date")}</td>
+    <td class="dt mat">${inp("b", i, "date", b.date || "", "text", "date")}</td>
     ${cells(`bv${i}_`, n)}<td class="x"><button class="del" data-del="b${i}" aria-label="Удалить" title="Удалить">×</button></td></tr>`).join("");
   document.getElementById("bf").innerHTML =
     `<tr><td>Итого, ₴</td><td data-c="bti"></td><td data-c="btq"></td><td data-c="btn"></td><td data-c="bto"></td><td></td><td></td>${cells("bt", n)}<td></td></tr>
