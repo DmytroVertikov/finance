@@ -59,7 +59,7 @@ textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monos
   <strong>Курсы к гривне ₴</strong>
   <label>1 $ = <input data-r="USD" id="r-USD" inputmode="decimal" aria-label="Курс доллара"> ₴</label>
   <label>1 € = <input data-r="EUR" id="r-EUR" inputmode="decimal" aria-label="Курс евро"> ₴</label>
-  <label>на дату <input class="dt" id="rdate" type="date"></label>
+  <label>на дату <input class="dt" id="rdate" type="text" inputmode="numeric" maxlength="10" placeholder="дд.мм.гггг"></label>
   <label>Проценты по вкладам <select id="comp"><option value="12">ежемесячно</option><option value="4">раз в квартал</option><option value="1">раз в год</option></select></label>
   <label>Налог на % по вкладам в ₴ <input id="tax" inputmode="decimal" aria-label="Налог на проценты, %"> %</label>
   <label>Номинал облигации <input id="nom" inputmode="decimal" aria-label="Номинал облигации"> ₴</label>
@@ -80,7 +80,7 @@ textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monos
 <div class="wrap"><table><thead><tr id="ah"></tr></thead><tbody id="ab"></tbody></table></div>
 
 <h2>Доходы и расходы</h2>
-<div class="rates"><label>Месяц <input class="dt" id="fmonth" type="month"></label></div>
+<div class="rates"><label>Месяц <select id="fmon"></select> <input id="fyear" inputmode="numeric" maxlength="4" aria-label="Год" style="width:72px;text-align:left"></label></div>
 <div class="wrap" style="margin-top:8px"><table><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody><tfoot id="ff"></tfoot></table></div>
 <div class="actions"><button class="primary" id="addf">Добавить операцию</button></div>
 <p class="note">Вносите каждую операцию с датой: доход или расход, статья из выпадающего списка (пункт «＋ Новый вариант…» добавляет свою статью), сумма и валюта. Показываются операции выбранного месяца; суммы в $ и € переводятся в гривны по курсам сверху. Всё вводится вручную.</p>
@@ -108,6 +108,15 @@ textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monos
 const KEY = "finance-tracker-v2";
 const SYM = { USD: "$", EUR: "€", UAH: "₴" };
 const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const fmtD = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? iso.split("-").reverse().join(".") : "";
+const parseD = v => {
+  v = String(v).trim(); if (!v) return "";
+  const m = v.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/); if (!m) return null;
+  const d = new Date(+m[3], +m[2] - 1, +m[1]);
+  if (d.getFullYear() !== +m[3] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[1]) return null;
+  return m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
+};
+const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 const ym = d => (d || "").slice(0, 7);
 let FM = todayISO().slice(0, 7);
 const DEF_CATS = ["Зарплата", "Проценты", "Продукты", "Транспорт", "Жильё", "Связь", "Здоровье", "Развлечения", "Прочее"];
@@ -154,7 +163,7 @@ const perHead = edit => S.periods.map((p, i) => edit
   ? `<th>через <input class="per" data-p="${i}" value="${p}" inputmode="numeric" aria-label="Срок в месяцах"> мес.</th>`
   : `<th>через ${p} мес.</th>`).join("");
 const cells = (pre, n) => Array.from({ length: n }, (_, j) => `<td data-c="${pre}${j}"></td>`).join("");
-const inp = (t, i, f, v, mode = "decimal", type = "text") => `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${esc(v)}" inputmode="${mode}" type="${type}">`;
+const inp = (t, i, f, v, mode = "decimal", type = "text") => type === "date" ? `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${fmtD(v)}" inputmode="numeric" maxlength="10" placeholder="дд.мм.гггг" type="text">` : `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${esc(v)}" inputmode="${mode}" type="${type}">`;
 
 const srcOpts = cur => {
   const b = [...new Set(S.rows.map(r => r.name).filter(Boolean))], o = [...new Set(S.bonds.map(r => r.name).filter(Boolean))];
@@ -171,7 +180,7 @@ function render() {
   const n = S.periods.length;
   document.getElementById("r-USD").value = S.rates.USD;
   document.getElementById("r-EUR").value = S.rates.EUR;
-  document.getElementById("rdate").value = S.rdate || "";
+  document.getElementById("rdate").value = fmtD(S.rdate);
   document.getElementById("comp").value = S.comp;
   document.getElementById("nom").value = S.nominal;
   document.getElementById("tax").value = S.tax;
@@ -201,7 +210,9 @@ function render() {
     `<tr><td>Итого, ₴</td><td data-c="bti"></td><td data-c="btq"></td><td data-c="btn"></td><td data-c="bto"></td><td></td><td></td>${cells("bt", n)}<td></td></tr>
      <tr class="gain"><td>Прирост, ₴</td><td></td><td></td><td></td><td></td><td></td><td></td>${cells("bg", n)}<td></td></tr>`;
 
-  document.getElementById("fmonth").value = FM;
+  const fm = document.getElementById("fmon");
+  if (!fm.options.length) fm.innerHTML = MONTHS.map((n, k) => `<option value="${String(k + 1).padStart(2, "0")}">${n}</option>`).join("");
+  fm.value = FM.slice(5); document.getElementById("fyear").value = FM.slice(0, 4);
   document.getElementById("fh").innerHTML = `<th>Дата</th><th class="kind">Тип</th><th class="nm">Статья</th><th class="nm">Источник</th><th>Сумма</th><th>Валюта</th><th>Сумма, ₴</th><th></th>`;
   const vis = S.flows.map((f, i) => ({ f, i })).filter(x => ym(x.f.date) === FM).sort((a, b) => a.f.date.localeCompare(b.f.date));
   document.getElementById("fb").innerHTML = vis.map(({ f, i }) => `<tr class="k-${f.kind}">
@@ -263,14 +274,15 @@ function calc() {
 document.addEventListener("input", e => {
   const t = e.target, d = t.dataset;
   if (d.r) S.rates[d.r] = num(t.value);
-  else if (t.id === "rdate") S.rdate = t.value;
+  else if (t.id === "rdate") { const iso = parseD(t.value); if (iso === null) return; S.rdate = iso; }
   else if (t.id === "nom") S.nominal = num(t.value);
   else if (t.id === "tax") S.tax = Math.min(100, Math.max(0, num(t.value)));
   else if (d.p !== undefined) S.periods[d.p] = Math.max(0, num(t.value));
   else if (d.t) {
     if (d.f === "name" && t.value === "__new") return;
     const row = (d.t === "d" ? S.rows : d.t === "f" ? S.flows : S.bonds)[d.i];
-    row[d.f] = ["name", "cur", "date", "kind", "src"].includes(d.f) ? t.value : num(t.value);
+    if (d.f === "date") { const iso = parseD(t.value); if (iso === null || (iso === "" && d.t === "f")) return; row.date = iso; }
+    else row[d.f] = ["name", "cur", "kind", "src"].includes(d.f) ? t.value : num(t.value);
     if (d.t === "f" && d.f === "date" && !t.value) return;
     if (d.t === "f" && d.f === "kind") t.closest("tr").className = "k-" + t.value;
     if (d.t === "d" && d.f === "cur") t.closest("tr").className = "c-" + t.value;
@@ -285,8 +297,14 @@ document.addEventListener("change", e => {
     render();
   }
   else if (t.dataset.t === "f" && t.dataset.f === "name") render();
-  else if (t.id === "fmonth") { if (t.value) { FM = t.value; render(); } }
-  else if (t.dataset.t === "f" && t.dataset.f === "date" && t.value) render();
+  else if (t.id === "fmon" || t.id === "fyear") {
+    const y = document.getElementById("fyear").value.trim(), m = document.getElementById("fmon").value;
+    if (/^\d{4}$/.test(y)) { FM = y + "-" + m; render(); } else document.getElementById("fyear").value = FM.slice(0, 4);
+  }
+  else if (t.id === "rdate") t.value = fmtD(S.rdate);
+  else if (t.dataset.f === "date" && t.dataset.t) {
+    if (t.dataset.t === "f") render(); else t.value = fmtD((t.dataset.t === "d" ? S.rows : S.bonds)[+t.dataset.i].date);
+  }
 });
 document.getElementById("comp").onchange = e => { S.comp = +e.target.value; save(); calc(); };
 document.addEventListener("click", e => {
