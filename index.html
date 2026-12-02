@@ -117,7 +117,7 @@ const normCats = (a, v) => {
   if (v !== 2) { a = a.filter(c => c !== "Опционы" && c !== "Дивиденды"); if (!a.includes("Проценты")) a.splice(Math.min(1, a.length), 0, "Проценты"); }
   return a;
 };
-const normFlows = a => (Array.isArray(a) ? a : []).map(f => ({ date: f.date || todayISO(), kind: f.kind === "out" ? "out" : "in", name: f.name || "", amount: +f.amount || 0, cur: SYM[f.cur] ? f.cur : "UAH" }));
+const normFlows = a => (Array.isArray(a) ? a : []).map(f => ({ date: f.date || todayISO(), kind: f.kind === "out" ? "out" : "in", name: f.name || "", src: f.src || "", amount: +f.amount || 0, cur: SYM[f.cur] ? f.cur : "UAH" }));
 const EXAMPLE = {
   cats: DEF_CATS.slice(), catsV: 2,
   comp: 12, nominal: 1000, tax: 23, periods: [1, 3, 6, 12, 24, 36],
@@ -156,6 +156,17 @@ const perHead = edit => S.periods.map((p, i) => edit
 const cells = (pre, n) => Array.from({ length: n }, (_, j) => `<td data-c="${pre}${j}"></td>`).join("");
 const inp = (t, i, f, v, mode = "decimal", type = "text") => `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${esc(v)}" inputmode="${mode}" type="${type}">`;
 
+const srcOpts = cur => {
+  const b = [...new Set(S.rows.map(r => r.name).filter(Boolean))], o = [...new Set(S.bonds.map(r => r.name).filter(Boolean))];
+  const opt = c => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(c)}</option>`;
+  return `<option value="">— выберите —</option>` + (b.length ? `<optgroup label="Банки">${b.map(opt).join("")}</optgroup>` : "") +
+    (o.length ? `<optgroup label="Облигации">${o.map(opt).join("")}</optgroup>` : "") + (cur && !b.includes(cur) && !o.includes(cur) ? opt(cur) : "");
+};
+document.addEventListener("focusin", e => {
+  const t = e.target;
+  if (t.tagName === "SELECT" && t.dataset.f === "src") { const h = srcOpts(S.flows[+t.dataset.i].src); if (t.innerHTML !== h) t.innerHTML = h; }
+});
+
 function render() {
   const n = S.periods.length;
   document.getElementById("r-USD").value = S.rates.USD;
@@ -191,21 +202,22 @@ function render() {
      <tr class="gain"><td>Прирост, ₴</td><td></td><td></td><td></td><td></td><td></td><td></td>${cells("bg", n)}<td></td></tr>`;
 
   document.getElementById("fmonth").value = FM;
-  document.getElementById("fh").innerHTML = `<th>Дата</th><th>Тип</th><th class="nm">Статья</th><th>Сумма</th><th>Валюта</th><th>Сумма, ₴</th><th></th>`;
+  document.getElementById("fh").innerHTML = `<th>Дата</th><th>Тип</th><th class="nm">Статья</th><th class="nm">Источник</th><th>Сумма</th><th>Валюта</th><th>Сумма, ₴</th><th></th>`;
   const vis = S.flows.map((f, i) => ({ f, i })).filter(x => ym(x.f.date) === FM).sort((a, b) => a.f.date.localeCompare(b.f.date));
   document.getElementById("fb").innerHTML = vis.map(({ f, i }) => `<tr class="k-${f.kind}">
     <td class="dt">${inp("f", i, "date", f.date, "text", "date")}</td>
     <td class="kind"><select data-t="f" data-i="${i}" data-f="kind" aria-label="Тип"><option value="in"${f.kind === "in" ? " selected" : ""}>Доход</option><option value="out"${f.kind === "out" ? " selected" : ""}>Расход</option></select></td>
     <td class="name nm"><select data-t="f" data-i="${i}" data-f="name" aria-label="Статья">${(f.name ? [] : [""]).concat(S.cats, S.cats.includes(f.name) || !f.name ? [] : [f.name]).map(c => `<option value="${esc(c)}"${c === f.name ? " selected" : ""}>${c || "— выберите —"}</option>`).join("")}<option value="__new">＋ Новый вариант…</option></select></td>
+    <td class="name nm">${f.name === "Проценты" ? `<select data-t="f" data-i="${i}" data-f="src" aria-label="Источник">${srcOpts(f.src)}</select>` : ""}</td>
     <td class="in">${inp("f", i, "amount", f.amount)}</td>
     <td class="cc"><select data-t="f" data-i="${i}" data-f="cur" aria-label="Валюта">${Object.keys(SYM).map(k => `<option value="${k}"${f.cur === k ? " selected" : ""}>${SYM[k]} ${k}</option>`).join("")}</select></td>
     <td data-c="fm${i}"></td>
     <td class="x"><button class="del" data-del="f${i}" aria-label="Удалить" title="Удалить">×</button></td></tr>`).join("") +
 "";
   document.getElementById("ff").innerHTML =
-    `<tr><td>Доходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fim"></td><td></td></tr>
-     <tr><td>Расходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fom"></td><td></td></tr>
-     <tr class="gain" id="fbal"><td>Баланс, ₴</td><td></td><td></td><td></td><td></td><td data-c="fbm"></td><td></td></tr>`;
+    `<tr><td>Доходы, ₴</td><td></td><td></td><td></td><td></td><td></td><td data-c="fim"></td><td></td></tr>
+     <tr><td>Расходы, ₴</td><td></td><td></td><td></td><td></td><td></td><td data-c="fom"></td><td></td></tr>
+     <tr class="gain" id="fbal"><td>Баланс, ₴</td><td></td><td></td><td></td><td></td><td></td><td data-c="fbm"></td><td></td></tr>`;
 
   document.getElementById("ah").innerHTML = `<th></th><th>Сейчас</th>${perHead(false)}`;
   document.getElementById("ab").innerHTML =
@@ -258,7 +270,7 @@ document.addEventListener("input", e => {
   else if (d.t) {
     if (d.f === "name" && t.value === "__new") return;
     const row = (d.t === "d" ? S.rows : d.t === "f" ? S.flows : S.bonds)[d.i];
-    row[d.f] = ["name", "cur", "date", "kind"].includes(d.f) ? t.value : num(t.value);
+    row[d.f] = ["name", "cur", "date", "kind", "src"].includes(d.f) ? t.value : num(t.value);
     if (d.t === "f" && d.f === "date" && !t.value) return;
     if (d.t === "f" && d.f === "kind") t.closest("tr").className = "k-" + t.value;
     if (d.t === "d" && d.f === "cur") t.closest("tr").className = "c-" + t.value;
@@ -272,6 +284,7 @@ document.addEventListener("change", e => {
     if (n) { if (!S.cats.includes(n)) S.cats.push(n); S.flows[+t.dataset.i].name = n; save(); }
     render();
   }
+  else if (t.dataset.t === "f" && t.dataset.f === "name") render();
   else if (t.id === "fmonth") { if (t.value) { FM = t.value; render(); } }
   else if (t.dataset.t === "f" && t.dataset.f === "date" && t.value) render();
 });
