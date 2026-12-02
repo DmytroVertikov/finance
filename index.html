@@ -23,7 +23,7 @@ table{border-collapse:collapse;width:100%;min-width:900px;font-variant-numeric:t
 th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left}
 thead th{background:var(--head);font-weight:600;white-space:nowrap}
-th .per{width:56px;text-align:right;font:inherit;font-weight:600;color:var(--ink);background:transparent;border:0;border-bottom:1px dashed var(--muted)}
+th .per{width:92px;text-align:right;font:inherit;font-weight:600;color:var(--ink);background:transparent;border:0;border-bottom:1px dashed var(--muted)}
 td input,td select{width:100%;font:inherit;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:4px;padding:4px 6px;text-align:inherit}
 td select{background:var(--surface);border-color:var(--line);width:auto}
 td input:hover{border-color:var(--line)}
@@ -119,6 +119,7 @@ const parseD = v => {
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 const ym = d => (d || "").slice(0, 7);
 let FM = todayISO().slice(0, 7);
+const DEF_PDATES = ["2027-01-01", "2027-04-01", "2027-07-01", "2027-10-01", "2028-01-01", "2029-01-01"];
 const DEF_CATS = ["Зарплата", "Проценты", "Продукты", "Транспорт", "Жильё", "Связь", "Здоровье", "Развлечения", "Прочее"];
 const normCats = (a, v) => {
   if (!Array.isArray(a) || !a.length) return DEF_CATS.slice();
@@ -126,10 +127,11 @@ const normCats = (a, v) => {
   if (v !== 2) { a = a.filter(c => c !== "Опционы" && c !== "Дивиденды"); if (!a.includes("Проценты")) a.splice(Math.min(1, a.length), 0, "Проценты"); }
   return a;
 };
+const normPd = a => Array.isArray(a) && a.length && a.every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) ? a : DEF_PDATES.slice();
 const normFlows = a => (Array.isArray(a) ? a : []).map(f => ({ date: f.date || todayISO(), kind: f.kind === "out" ? "out" : "in", name: f.name || "", src: f.src || "", amount: +f.amount || 0, cur: SYM[f.cur] ? f.cur : "UAH" }));
 const EXAMPLE = {
   cats: DEF_CATS.slice(), catsV: 2,
-  comp: 12, nominal: 1000, tax: 23, periods: [1, 3, 6, 12, 24, 36],
+  comp: 12, nominal: 1000, tax: 23, pdates: DEF_PDATES.slice(),
   rates: { USD: 45.2021, EUR: 50.5766 }, rdate: "",
   rows: [
     { name: "Пример: вклад", amount: 1000, cur: "USD", pct: 4 },
@@ -145,7 +147,7 @@ let S = load();
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
+    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.pdates = normPd(s.pdates); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
   } catch (e) {}
   return JSON.parse(JSON.stringify(EXAMPLE));
 }
@@ -159,9 +161,9 @@ const growDep = (base, pct, m, d) => { const n = +S.comp; return base * Math.pow
 const monthsTo = d => { if (!d) return Infinity; const t = new Date(d + "T00:00:00"); return isNaN(t) ? Infinity : Math.max(0, (t - Date.now()) / 86400000 / 30.4375); };
 const bondVal = (b, m) => b.amount + b.qty * S.nominal * b.pct / 100 * Math.min(m, monthsTo(b.date)) / 12;
 
-const perHead = edit => S.periods.map((p, i) => edit
-  ? `<th>через <input class="per" data-p="${i}" value="${p}" inputmode="numeric" aria-label="Срок в месяцах"> мес.</th>`
-  : `<th>через ${p} мес.</th>`).join("");
+const perHead = edit => S.pdates.map((d, i) => edit
+  ? `<th>на <input class="per" data-p="${i}" value="${fmtD(d)}" inputmode="numeric" maxlength="10" placeholder="дд.мм.гггг" aria-label="Дата"></th>`
+  : `<th>на ${fmtD(d)}</th>`).join("");
 const cells = (pre, n) => Array.from({ length: n }, (_, j) => `<td data-c="${pre}${j}"></td>`).join("");
 const inp = (t, i, f, v, mode = "decimal", type = "text") => type === "date" ? `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${fmtD(v)}" inputmode="numeric" maxlength="10" placeholder="дд.мм.гггг" type="text">` : `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${esc(v)}" inputmode="${mode}" type="${type}">`;
 
@@ -177,7 +179,7 @@ document.addEventListener("focusin", e => {
 });
 
 function render() {
-  const n = S.periods.length;
+  const n = S.pdates.length;
   document.getElementById("r-USD").value = S.rates.USD;
   document.getElementById("r-EUR").value = S.rates.EUR;
   document.getElementById("rdate").value = fmtD(S.rdate);
@@ -242,7 +244,7 @@ function render() {
 function calc() {
   const set = (k, v, f = fmt) => { const el = document.querySelector(`[data-c="${k}"]`); if (el) el.textContent = f.format(v); };
   const int = new Intl.NumberFormat("ru-RU");
-  const P = S.periods, z = () => P.map(() => 0);
+  const P = S.pdates.map(d => d ? monthsTo(d) : 0), z = () => P.map(() => 0);
   let dBase = 0, bInv = 0, bQty = 0, bNom = 0; const dT = z(), bT = z();
   S.rows.forEach((r, i) => {
     const base = r.amount * rateOf(r.cur); dBase += base; set("db" + i, base);
@@ -277,7 +279,7 @@ document.addEventListener("input", e => {
   else if (t.id === "rdate") { const iso = parseD(t.value); if (iso === null) return; S.rdate = iso; }
   else if (t.id === "nom") S.nominal = num(t.value);
   else if (t.id === "tax") S.tax = Math.min(100, Math.max(0, num(t.value)));
-  else if (d.p !== undefined) S.periods[d.p] = Math.max(0, num(t.value));
+  else if (d.p !== undefined) { const iso = parseD(t.value); if (!iso) return; S.pdates[d.p] = iso; }
   else if (d.t) {
     if (d.f === "name" && t.value === "__new") return;
     const row = (d.t === "d" ? S.rows : d.t === "f" ? S.flows : S.bonds)[d.i];
@@ -301,6 +303,7 @@ document.addEventListener("change", e => {
     const y = document.getElementById("fyear").value.trim(), m = document.getElementById("fmon").value;
     if (/^\d{4}$/.test(y)) { FM = y + "-" + m; render(); } else document.getElementById("fyear").value = FM.slice(0, 4);
   }
+  else if (t.dataset.p !== undefined) render();
   else if (t.id === "rdate") t.value = fmtD(S.rdate);
   else if (t.dataset.f === "date" && t.dataset.t) {
     if (t.dataset.t === "f") render(); else t.value = fmtD((t.dataset.t === "d" ? S.rows : S.bonds)[+t.dataset.i].date);
@@ -383,7 +386,7 @@ document.getElementById("file").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(t => {
     const s = JSON.parse(t);
-    if (s && s.rows && s.periods && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
+    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.pdates = normPd(s.pdates); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
     else alert("Файл не похож на данные из этой страницы.");
   }).catch(() => alert("Не удалось прочитать файл."));
   e.target.value = "";
