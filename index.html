@@ -83,7 +83,7 @@ textarea{width:100%;height:160px;font:13px/1.4 ui-monospace,Menlo,Consolas,monos
 <div class="rates"><label>Месяц <input class="dt" id="fmonth" type="month"></label></div>
 <div class="wrap" style="margin-top:8px"><table><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody><tfoot id="ff"></tfoot></table></div>
 <div class="actions"><button class="primary" id="addf">Добавить операцию</button></div>
-<p class="note">Вносите каждую операцию с датой: доход или расход, статья из выпадающего списка (пункт «＋ Новый вариант…» добавляет свою статью в список), сумма и валюта. Показываются операции выбранного месяца. Серые строки «авто» подтягиваются сами: проценты по вкладам (для гривны — после налога) и купоны по облигациям за месяц. Для текущего и будущих месяцев они считаются по сегодняшним остаткам и курсам; для прошлых месяцев показывается та же оценка, а не фактические выплаты.</p>
+<p class="note">Вносите каждую операцию с датой: доход или расход, статья из выпадающего списка (пункт «＋ Новый вариант…» добавляет свою статью), сумма и валюта. Показываются операции выбранного месяца; суммы в $ и € переводятся в гривны по курсам сверху. Всё вводится вручную.</p>
 
 <div class="actions">
   <button id="exp">Скачать данные</button><button id="imp">Загрузить данные</button><button id="reset">Сбросить</button>
@@ -110,11 +110,16 @@ const SYM = { USD: "$", EUR: "€", UAH: "₴" };
 const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const ym = d => (d || "").slice(0, 7);
 let FM = todayISO().slice(0, 7);
-const DEF_CATS = ["Зарплата", "Опционы", "Дивиденды", "Продукты", "Транспорт", "Жильё", "Связь", "Здоровье", "Развлечения", "Прочее"];
-const normCats = a => Array.isArray(a) && a.length ? a.map(String) : DEF_CATS.slice();
+const DEF_CATS = ["Зарплата", "Проценты", "Продукты", "Транспорт", "Жильё", "Связь", "Здоровье", "Развлечения", "Прочее"];
+const normCats = (a, v) => {
+  if (!Array.isArray(a) || !a.length) return DEF_CATS.slice();
+  a = a.map(String);
+  if (v !== 2) { a = a.filter(c => c !== "Опционы" && c !== "Дивиденды"); if (!a.includes("Проценты")) a.splice(Math.min(1, a.length), 0, "Проценты"); }
+  return a;
+};
 const normFlows = a => (Array.isArray(a) ? a : []).map(f => ({ date: f.date || todayISO(), kind: f.kind === "out" ? "out" : "in", name: f.name || "", amount: +f.amount || 0, cur: SYM[f.cur] ? f.cur : "UAH" }));
 const EXAMPLE = {
-  cats: DEF_CATS.slice(),
+  cats: DEF_CATS.slice(), catsV: 2,
   comp: 12, nominal: 1000, tax: 23, periods: [1, 3, 6, 12, 24, 36],
   rates: { USD: 45.2021, EUR: 50.5766 }, rdate: "",
   rows: [
@@ -131,7 +136,7 @@ let S = load();
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
+    if (s && s.rows && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; return s; }
   } catch (e) {}
   return JSON.parse(JSON.stringify(EXAMPLE));
 }
@@ -150,18 +155,6 @@ const perHead = edit => S.periods.map((p, i) => edit
   : `<th>через ${p} мес.</th>`).join("");
 const cells = (pre, n) => Array.from({ length: n }, (_, j) => `<td data-c="${pre}${j}"></td>`).join("");
 const inp = (t, i, f, v, mode = "decimal", type = "text") => `<input data-t="${t}" data-i="${i}" data-f="${f}" value="${esc(v)}" inputmode="${mode}" type="${type}">`;
-
-function autoIncome() {
-  const [y, m] = FM.split("-").map(Number), now = new Date();
-  const k = Math.max(0, (y - now.getFullYear()) * 12 + (m - 1 - now.getMonth()));
-  const out = [];
-  S.rows.forEach(r => {
-    const base = r.amount * rateOf(r.cur), p = r.cur === "UAH" ? r.pct * (1 - S.tax / 100) : r.pct;
-    out.push({ name: r.name, uah: growDep(base, p, k + 1, r.date) - growDep(base, p, k, r.date) });
-  });
-  S.bonds.forEach(b => out.push({ name: "Купон: " + b.name, uah: bondVal(b, k + 1) - bondVal(b, k) }));
-  return out;
-}
 
 function render() {
   const n = S.periods.length;
@@ -208,7 +201,7 @@ function render() {
     <td class="cc"><select data-t="f" data-i="${i}" data-f="cur" aria-label="Валюта">${Object.keys(SYM).map(k => `<option value="${k}"${f.cur === k ? " selected" : ""}>${SYM[k]} ${k}</option>`).join("")}</select></td>
     <td data-c="fm${i}"></td>
     <td class="x"><button class="del" data-del="f${i}" aria-label="Удалить" title="Удалить">×</button></td></tr>`).join("") +
-    autoIncome().map((a, j) => `<tr class="auto"><td>авто</td><td>Доход</td><td class="nm" data-c="fan${j}"></td><td></td><td></td><td data-c="fa${j}"></td><td></td></tr>`).join("");
+"";
   document.getElementById("ff").innerHTML =
     `<tr><td>Доходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fim"></td><td></td></tr>
      <tr><td>Расходы, ₴</td><td></td><td></td><td></td><td></td><td data-c="fom"></td><td></td></tr>
@@ -243,10 +236,6 @@ function calc() {
   S.flows.forEach((f, i) => {
     const v = f.amount * rateOf(f.cur); set("fm" + i, v);
     if (ym(f.date) === FM) { if (f.kind === "in") fi += v; else fo += v; }
-  });
-  autoIncome().forEach((a, j) => {
-    set("fa" + j, a.uah); fi += a.uah;
-    const el = document.querySelector(`[data-c="fan${j}"]`); if (el) el.textContent = a.name;
   });
   set("fim", fi); set("fom", fo); set("fbm", fi - fo);
   const bal = document.getElementById("fbal"); if (bal) bal.className = fi - fo < 0 ? "neg" : "gain";
@@ -363,7 +352,7 @@ document.getElementById("file").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(t => {
     const s = JSON.parse(t);
-    if (s && s.rows && s.periods && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats); s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
+    if (s && s.rows && s.periods && s.rates) { s.bonds = s.bonds || []; s.flows = normFlows(s.flows); s.cats = normCats(s.cats, s.catsV); s.catsV = 2; s.nominal = s.nominal || 1000; if (s.tax === undefined) s.tax = 23; S = s; save(); render(); }
     else alert("Файл не похож на данные из этой страницы.");
   }).catch(() => alert("Не удалось прочитать файл."));
   e.target.value = "";
