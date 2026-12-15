@@ -87,7 +87,12 @@ td.sv input{width:100%;min-width:90px;text-align:right}
 <p class="note">Сохраняйте прогноз 1-го и 15-го числа каждого месяца: кнопка записывает текущую строку «Все вложения» на сегодняшнюю дату. Значения и даты можно поправить вручную. В блоке «Всего» показано изменение текущего прогноза относительно последнего сохранённого, а здесь под каждым прогнозом — изменение к предыдущему.</p>
 
 <h2>Доходы и расходы</h2>
-<div class="rates"><label>Месяц <select id="fmon"></select> <input id="fyear" inputmode="numeric" maxlength="4" aria-label="Год" style="width:72px;text-align:left"></label></div>
+<div class="rates"><label>Месяц <select id="fmon"></select> <input id="fyear" inputmode="numeric" maxlength="4" aria-label="Год" style="width:72px;text-align:left"></label>
+  <label>Тип <select id="ff-kind"><option value="">Все</option><option value="in">Доходы</option><option value="out">Расходы</option></select></label>
+  <label>Статья <select id="ff-cat"></select></label>
+  <label>Источник <select id="ff-src"></select></label>
+  <label>Валюта <select id="ff-cur"></select></label>
+  <button id="ffreset">Сбросить фильтр</button></div>
 <div class="wrap" style="margin-top:8px"><table><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody><tfoot id="ff"></tfoot></table></div>
 <div class="actions"><button class="primary" id="addf">Добавить операцию</button></div>
 <p class="note">Вносите каждую операцию с датой: доход или расход, статья из выпадающего списка (пункт «＋ Новый вариант…» добавляет свою статью), сумма и валюта. Показываются операции выбранного месяца; суммы в $ и € переводятся в гривны по курсам сверху. Всё вводится вручную.</p>
@@ -143,6 +148,9 @@ const normSnaps = a => (Array.isArray(a) ? a : []).map(x => {
 const snapVal = (sn, d) => { const k = sn.dates.indexOf(d); return k < 0 ? null : sn.vals[k]; };
 const snapOrder = () => S.snaps.map((_, i) => i).sort((a, b) => S.snaps[a].date.localeCompare(S.snaps[b].date));
 let CUR = [];
+let FF = { kind: "", cat: "", src: "", cur: "" };
+const inPer = d => FM.slice(5) === "00" ? (d || "").slice(0, 4) === FM.slice(0, 4) : ym(d) === FM;
+const passF = f => inPer(f.date) && (!FF.kind || f.kind === FF.kind) && (!FF.cat || f.name === FF.cat) && (!FF.src || f.src === FF.src) && (!FF.cur || f.cur === FF.cur);
 const normFlows = a => (Array.isArray(a) ? a : []).map(f => ({ date: f.date || todayISO(), kind: f.kind === "out" ? "out" : "in", name: f.name || "", src: f.src || "", amount: +f.amount || 0, cur: SYM[f.cur] ? f.cur : "UAH" }));
 const EXAMPLE = {
   cats: DEF_CATS.slice(), catsV: 2,
@@ -228,10 +236,20 @@ function render() {
      <tr class="gain"><td>Прирост, ₴</td><td></td><td></td><td></td><td></td><td></td><td></td>${cells("bg", n)}<td></td></tr>`;
 
   const fm = document.getElementById("fmon");
-  if (!fm.options.length) fm.innerHTML = MONTHS.map((n, k) => `<option value="${String(k + 1).padStart(2, "0")}">${n}</option>`).join("");
+  if (!fm.options.length) fm.innerHTML = `<option value="00">Весь год</option>` + MONTHS.map((n, k) => `<option value="${String(k + 1).padStart(2, "0")}">${n}</option>`).join("");
+  const fillSel = (id, key, items, all) => {
+    const el = document.getElementById(id);
+    el.innerHTML = `<option value="">${all}</option>` + items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+    el.value = FF[key]; FF[key] = el.value;
+  };
+  const uniq = a => [...new Set(a.filter(Boolean))];
+  fillSel("ff-cat", "cat", uniq(S.cats.concat(S.flows.map(f => f.name))).map(c => [c, c]), "Все");
+  fillSel("ff-src", "src", uniq(S.flows.map(f => f.src).concat(S.rows.map(r => r.name), S.bonds.map(b => b.name))).map(c => [c, c]), "Все");
+  fillSel("ff-cur", "cur", Object.keys(SYM).map(k => [k, SYM[k] + " " + k]), "Все");
+  document.getElementById("ff-kind").value = FF.kind;
   fm.value = FM.slice(5); document.getElementById("fyear").value = FM.slice(0, 4);
   document.getElementById("fh").innerHTML = `<th>Дата</th><th class="kind">Тип</th><th class="nm">Статья</th><th class="nm">Источник</th><th>Сумма</th><th>Валюта</th><th>Сумма, ₴</th><th></th>`;
-  const vis = S.flows.map((f, i) => ({ f, i })).filter(x => ym(x.f.date) === FM).sort((a, b) => a.f.date.localeCompare(b.f.date));
+  const vis = S.flows.map((f, i) => ({ f, i })).filter(x => passF(x.f)).sort((a, b) => a.f.date.localeCompare(b.f.date));
   document.getElementById("fb").innerHTML = vis.map(({ f, i }) => `<tr class="k-${f.kind}">
     <td class="dt">${inp("f", i, "date", f.date, "text", "date")}</td>
     <td class="kind"><select data-t="f" data-i="${i}" data-f="kind" aria-label="Тип"><option value="in"${f.kind === "in" ? " selected" : ""}>Доход</option><option value="out"${f.kind === "out" ? " selected" : ""}>Расход</option></select></td>
@@ -289,7 +307,7 @@ function calc() {
   let fi = 0, fo = 0;
   S.flows.forEach((f, i) => {
     const v = f.amount * rateOf(f.cur); set("fm" + i, v);
-    if (ym(f.date) === FM) { if (f.kind === "in") fi += v; else fo += v; }
+    if (passF(f)) { if (f.kind === "in") fi += v; else fo += v; }
   });
   set("fim", fi); set("fom", fo); set("fbm", fi - fo);
   const bal = document.getElementById("fbal"); if (bal) bal.className = fi - fo < 0 ? "neg" : "gain";
@@ -359,6 +377,7 @@ document.addEventListener("change", e => {
     if (/^\d{4}$/.test(y)) { FM = y + "-" + m; render(); } else document.getElementById("fyear").value = FM.slice(0, 4);
   }
   else if (t.dataset.p !== undefined) render();
+  else if (t.id && t.id.startsWith("ff-")) { FF[t.id.slice(3)] = t.value; render(); }
   else if (t.id === "rdate") t.value = fmtD(S.rdate);
   else if (t.dataset.f === "date" && t.dataset.t) {
     if (t.dataset.t === "f" || t.dataset.t === "s") render(); else t.value = fmtD((t.dataset.t === "d" ? S.rows : S.bonds)[+t.dataset.i].date);
@@ -370,7 +389,8 @@ document.addEventListener("click", e => {
   ({ d: S.rows, f: S.flows, s: S.snaps, b: S.bonds })[d[0]].splice(+d.slice(1), 1); save(); render();
 });
 document.getElementById("addd").onclick = () => { S.rows.push({ name: "Новая строка", amount: 0, cur: "UAH", pct: 0 }); save(); render(); };
-document.getElementById("addf").onclick = () => { FM = todayISO().slice(0, 7); S.flows.push({ date: todayISO(), kind: "out", name: "", amount: 0, cur: "UAH" }); save(); render(); };
+document.getElementById("ffreset").onclick = () => { FF = { kind: "", cat: "", src: "", cur: "" }; render(); };
+document.getElementById("addf").onclick = () => { FF = { kind: "", cat: "", src: "", cur: "" }; FM = todayISO().slice(0, 7); S.flows.push({ date: todayISO(), kind: "out", name: "", amount: 0, cur: "UAH" }); save(); render(); };
 document.getElementById("adds").onclick = () => { S.snaps.push({ date: todayISO(), dates: S.pdates.slice(), vals: CUR.map(v => Math.round(v * 100) / 100) }); save(); render(); };
 document.getElementById("addb").onclick = () => { S.bonds.push({ name: "Облигации", amount: 0, qty: 0, pct: 0, date: "" }); save(); render(); };
 document.getElementById("reset").onclick = () => { if (confirm("Сбросить все данные до примера?")) { S = JSON.parse(JSON.stringify(EXAMPLE)); save(); render(); } };
